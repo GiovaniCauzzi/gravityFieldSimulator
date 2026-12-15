@@ -2,6 +2,10 @@
 
 A 2D N-body gravity simulator with an interactive Tkinter GUI. You can place any number of bodies with the mouse, choose their starting position and velocity, and watch them move under Newtonian gravity.
 
+![Gravity assist: the probe passing behind the planet speeds up, the one passing in front slows down](docs/images/slingshot.gif)
+
+*How a slingshot works. Top: as seen from the Sun, the probe that passes behind the planet leaves faster and the one that passes in front leaves slower. Bottom (hollow): the same flyby seen from the planet, where both probes keep their speed and are only turned.*
+
 ## Running
 
 Requires Python 3.10+ with Tkinter (included in the standard Windows/macOS installers) and numpy.
@@ -37,7 +41,16 @@ python -m unittest discover -s tests
 | **Galaxy Collision: Tidal Tails** | Two disc galaxies (a heavy core plus about 240 stars each) swing past each other, after Toomre & Toomre (1972). The one that spins with the encounter throws out a long tidal tail and a bridge of stars; the one that spins against it barely changes. |
 | **Sandbox: Single Star** | A single star to build your own system around. Bodies merge when they collide. |
 
+| | |
+|---|---|
+| ![Jupiter flyby](docs/images/jupiter-flyby.gif)<br>**Gravity Assist: Jupiter Flyby.** Probes aimed 0.1° apart: one escapes the Solar System, the other falls towards the Sun. | ![Hohmann transfer](docs/images/hohmann.gif)<br>**Hohmann Transfer.** The probe reaches Mars's orbit just as Mars arrives. |
+| ![Newton's cannonball](docs/images/cannonball.gif)<br>**Newton's Cannonball.** One launch point, six speeds: crash, ellipses, circle, parabola, hyperbola. | ![Orbital rendezvous](docs/images/rendezvous.gif)<br>**Orbital Rendezvous.** The chaser that brakes is the one that catches the station. |
+| ![Lagrange points](docs/images/lagrange.gif)<br>**Lagrange Points.** Trojan swarms ride 60° ahead of and behind Jupiter for 40 years; L1–L3 drift away. | ![Kepler-16](docs/images/kepler16.gif)<br>**Kepler-16.** The real planet keeps its orbit around both stars; the one that is too close is thrown around. |
+| ![Galaxy collision](docs/images/galaxies.gif)<br>**Galaxy Collision.** The galaxy spinning with the encounter loses a tidal tail; the other barely changes. | |
+
 ## Mouse and keyboard
+
+![The simulator window with the Solar System scenario and the side panel](docs/images/app.png)
 
 | Action | Effect |
 |---|---|
@@ -82,4 +95,5 @@ gravsim/scenarios.py  built-in scenarios, Kepler-orbit helpers, JSON format
 gravsim/app.py        Tkinter GUI
 tests/test_physics.py   physics checks
 tests/test_scenarios.py checks that each scenario does what its description says
+docs/images/          screenshots and animations used in this README
 ```
