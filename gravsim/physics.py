@@ -9,6 +9,11 @@ Time integration uses an adaptive global time step: every step is a fraction
 (free-fall time and crossing time).  Close encounters are therefore resolved
 with small steps while quiet phases move fast.
 
+Bodies with zero mass are test particles: they feel gravity but exert none.
+Only bodies with mass act as sources, so the per-step cost is O(N * M) for N
+bodies of which M have mass.  Hundreds of test particles around a few massive
+bodies (asteroid swarms, galaxy discs) are therefore cheap.
+
 Available integrators:
 
 * ``yoshida4`` - 4th order symplectic (three leapfrog sub-steps), the default
@@ -50,6 +55,7 @@ class Body:
     color: str = "#ffffff"
     fixed: bool = False     # pinned in place, but still attracts others
     group: int = 0          # bodies only interact with bodies of the same group
+    show_label: bool = True  # draw the name next to the body
     id: int = 0             # assigned by NBodySystem
 
 
@@ -174,7 +180,7 @@ class NBodySystem:
                 self._fixed[i] = bool(value)
                 b.fixed = bool(value)
                 structural = True
-            elif key in ("name", "color", "size", "group"):
+            elif key in ("name", "color", "size", "group", "show_label"):
                 setattr(b, key, value)
                 structural = True
             else:
@@ -218,14 +224,16 @@ class NBodySystem:
         if self.n == 0:
             return 0.0, 0.0
         ke = 0.5 * float(np.sum(self.mass * np.einsum("ij,ij->i", self.vel, self.vel)))
-        if self.n < 2:
+        src = self._src_idx                 # only pairs of massive bodies have energy
+        if len(src) < 2:
             return ke, 0.0
-        iu = np.triu_indices(self.n, 1)
-        d = self.pos[iu[1]] - self.pos[iu[0]]
+        iu = np.triu_indices(len(src), 1)
+        a, b = src[iu[0]], src[iu[1]]
+        d = self.pos[b] - self.pos[a]
         r = np.sqrt(np.einsum("ij,ij->i", d, d) + self.softening ** 2)
-        mm = self.mass[iu[0]] * self.mass[iu[1]]
+        mm = self.mass[a] * self.mass[b]
         if self._mask is not None:
-            mm = mm * self._mask[iu]
+            mm = mm * self._mask[a, b]
         with np.errstate(divide="ignore", invalid="ignore"):
             terms = np.where(mm > 0, mm / r, 0.0)
         return ke, -self.G * float(np.sum(terms))
@@ -385,7 +393,7 @@ class NBodySystem:
     def _suggest_dt(self) -> float:
         if not self._has_pairs:
             return self.dt_max
-        dv = self.vel[None, :, :] - self.vel[:, None, :]
+        dv = self.vel[self._src][None, :, :] - self.vel[:, None, :]
         v2 = (dv * dv).sum(-1)
         t_cross2 = self._r2 / v2 + self._dt_penalty   # crossing time squared
         t_fall2 = self._inv_gm / self._inv3            # r^3 / (G (m_i + m_j))
@@ -405,11 +413,13 @@ class NBodySystem:
     def _refresh_acc(self) -> None:
         """Accelerations at the current positions, plus pair-distance caches.
 
-        ``_r2`` holds softened squared distances with inf on the diagonal and
-        for pairs that do not interact; ``_inv3`` is ``_r2 ** -1.5``.
+        The caches have one row per body and one column per massive body
+        (source).  ``_r2`` holds softened squared distances, with inf where a
+        body meets itself and for pairs that do not interact; ``_inv3`` is
+        ``_r2 ** -1.5``.
         """
         pos = self.pos
-        d = pos[None, :, :] - pos[:, None, :]          # d[i, j] = pos[j] - pos[i]
+        d = pos[self._src][None, :, :] - pos[:, None, :]   # d[i, k] = pos[src k] - pos[i]
         r2 = (d * d).sum(-1)
         r2 += self._r2_offset
         inv3 = r2 ** -1.5
@@ -421,14 +431,26 @@ class NBodySystem:
     def _handle_collisions(self) -> None:
         if self.n < 2 or self._r2 is None:
             return
-        hit = self._r2 < self._reach2
-        if not hit.any():
+        rows, cols = np.nonzero(self._r2 < self._reach2)
+        pairs: list[tuple[int, int]] = []
+        if rows.size:
+            js = self._src_idx[cols]
+            # a pair of two sources shows up twice: keep it once
+            once = (rows < js) | ~self._is_src[rows]
+            a, b = rows[once], js[once]
+            pairs = list(zip(np.minimum(a, b).tolist(), np.maximum(a, b).tolist()))
+        if self._tr_idx is not None:
+            # test particles with a radius can still touch each other
+            p = self.pos[self._tr_idx]
+            d = p[None, :, :] - p[:, None, :]
+            r2 = (d * d).sum(-1) + self._tr_offset
+            t = self._tr_idx
+            pairs += [(int(t[i]), int(t[j])) for i, j in np.argwhere(r2 < self._tr_reach2)]
+        if not pairs:
             return
-        hit = np.triu(hit, 1)
         used: set[int] = set()
         absorbed: list[int] = []
-        for i, j in np.argwhere(hit):
-            i, j = int(i), int(j)
+        for i, j in sorted(pairs):
             if i in used or j in used:
                 continue
             used.update((i, j))
@@ -486,19 +508,38 @@ class NBodySystem:
             self._mask = interact.copy()
         else:
             self._mask = None
+        # Sources are the bodies with mass.  Pair matrices keep only their
+        # columns: a pair of two massless bodies has no force, does not limit
+        # the time step and has no potential energy.
+        self._is_src = self.mass > 0
+        self._src_idx = np.flatnonzero(self._is_src)
+        all_src = len(self._src_idx) == n
+        self._src = slice(None) if all_src else self._src_idx
+        s = self._src
+        interact_s = interact[:, s]
         eps2 = self.softening ** 2
-        self._r2_offset = np.where(interact, eps2, np.inf)
-        self._g_mass = self.G * self.mass
+        self._r2_offset = np.where(interact_s, eps2, np.inf)
+        self._g_mass = self.G * self.mass[s]
         # pairs that limit the time step: interacting, with mass, not both pinned
-        gm = self.G * (self.mass[:, None] + self.mass[None, :])
-        relevant = interact & (gm > 0) & ~(self._fixed[:, None] & self._fixed[None, :])
+        gm = self.G * (self.mass[:, None] + self.mass[s][None, :])
+        relevant = (interact_s & (gm > 0)
+                    & ~(self._fixed[:, None] & self._fixed[s][None, :]))
         with np.errstate(divide="ignore"):
             self._inv_gm = np.where(relevant, 1.0 / np.where(relevant, gm, 1.0), np.inf)
         self._dt_penalty = np.where(relevant, 0.0, np.inf)
         self._has_pairs = bool(relevant.any())
-        reach = self.radius[:, None] + self.radius[None, :]
+        reach = self.radius[:, None] + self.radius[s][None, :]
         self._reach2 = reach * reach + eps2
         self._can_collide = bool(np.any(self.radius > 0))
+        tr = np.flatnonzero(~self._is_src & (self.radius > 0))
+        if len(tr) >= 2:
+            self._tr_idx = tr
+            self._tr_offset = np.where(interact[np.ix_(tr, tr)], eps2, np.inf)
+            self._tr_offset[np.tril_indices(len(tr))] = np.inf    # each pair once
+            reach = self.radius[tr][:, None] + self.radius[tr][None, :]
+            self._tr_reach2 = reach * reach + eps2
+        else:
+            self._tr_idx = None
         self._any_fixed = bool(self._fixed.any())
         self.structure_version += 1
         self._state_changed()

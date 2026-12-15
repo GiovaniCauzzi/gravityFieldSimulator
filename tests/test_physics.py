@@ -98,6 +98,27 @@ class TestMechanics(unittest.TestCase):
         np.testing.assert_allclose(s.momentum(), p0, atol=1e-9)
         self.assertEqual(s.events[0], (s.ids[0], 2))
 
+    def test_massless_bodies_feel_gravity_but_exert_none(self):
+        s = NBodySystem()
+        s.add_body(Body("star", 1.0, 0.0, 0.0))
+        for k in range(20):
+            s.add_body(Body(f"dust {k}", 0.0, 1.0 + 0.05 * k, 0.0, 0.0, 1.0))
+        s.advance(0.5)
+        np.testing.assert_array_equal(s.pos[0], (0.0, 0.0))      # nothing pulls the star
+        self.assertTrue((s.vel[1:, 0] < 0).all())                 # the star pulls the dust
+        _, pe = s.energy()
+        self.assertEqual(pe, 0.0)
+
+    def test_massless_bodies_still_merge(self):
+        s = NBodySystem()
+        s.merge_collisions = True
+        s.add_body(Body("anchor", 1.0, 0.0, 5.0))
+        s.add_body(Body("a", 0.0, -1.0, 0.0, 1.0, 0.0, radius=0.1))
+        s.add_body(Body("b", 0.0, 1.0, 0.0, -1.0, 0.0, radius=0.1))
+        s.advance(2.0)
+        self.assertEqual(s.n, 2)
+        self.assertEqual(s.events, [(2, 3)])
+
     def test_fixed_body_does_not_move(self):
         s = NBodySystem()
         s.add_body(Body("anchor", 1.0, 0.0, 0.0, fixed=True))

@@ -22,11 +22,19 @@ python -m unittest discover -s tests
 | Scenario | What it shows |
 |---|---|
 | **Solar System** | Sun, 8 planets, Pluto and Halley's comet, starting from their real J2000 orbital elements (flattened to 2D). Units are AU, days and solar masses. |
+| **Gravity Assist: How a Slingshot Works** | A planet sweeps past two identical probes. The one passing behind it leaves faster (speed 1.4 → 1.9); the one passing in front leaves slower (1.4 → 0.4). A hollow copy below shows the same flyby from the planet's point of view: there both probes keep their speed and are only turned. |
+| **Gravity Assist: Jupiter Flyby** | Two probes leave Earth aimed 0.1° apart and pass 600,000 km behind and in front of Jupiter (real mass). One gains enough speed to leave the Solar System, like Voyager; the other falls to 0.1 AU from the Sun. A hollow probe follows the orbit they would have kept without Jupiter. |
+| **Hohmann Transfer: Earth to Mars** | The minimum-energy transfer: a 3 km/s burn puts a probe on an ellipse that touches Mars's orbit about 250 days later, launched when Mars is 44° ahead of Earth. |
+| **Newton's Cannonball: Orbit Shapes** | Six shots fired horizontally from the same point at increasing speed: one falls back onto the planet, then two ellipses, a circle, a parabola (escape speed) and a hyperbola. |
+| **Orbital Rendezvous: Slow Down to Catch Up** | Three chasers trail a space station. Speeding up makes a chaser fall further behind; braking by 3% drops it into a faster, lower orbit that meets the station after one lap. |
+| **Lagrange Points: Trojan Asteroids** | The Sun, Jupiter and its five Lagrange points. Swarms of asteroids at L4 and L5 stay with Jupiter for centuries; bodies at L1 and L2 leave within a few orbits and L3 slowly drifts away. |
 | **Two Bodies: Binary Orbit** | Two stars (mass ratio 1 : 0.4) on eccentric orbits around their common center of mass. |
+| **Circumbinary Planets: Kepler-16** | A real planet that orbits two stars. Kepler-16b sits just outside the zone where the binary makes orbits unstable; a hypothetical planet inside that zone is soon ejected or swallowed by a star. |
 | **Three Bodies: Figure-Eight** | The Chenciner–Montgomery periodic solution: three equal masses on one figure-eight curve. |
 | **Three Bodies: Pythagorean (chaos)** | Burrau's problem. Masses 3, 4 and 5 start at rest and go through chaotic close encounters. In the end the lightest body is ejected and 4+5 leave as a binary, which matches the published result. |
 | **Three Bodies: Butterfly Effect** | Two copies of the Pythagorean problem that don't interact. One body in the hollow copy starts 0.0001 away. The two copies match for a while and then diverge completely. |
 | **Three Bodies: Lagrange Triangle** | The equilateral rotating solution. It is exact, but for equal masses it is unstable, so it breaks up. |
+| **Galaxy Collision: Tidal Tails** | Two disc galaxies (a heavy core plus about 240 stars each) swing past each other, after Toomre & Toomre (1972). The one that spins with the encounter throws out a long tidal tail and a bridge of stars; the one that spins against it barely changes. |
 | **Sandbox: Single Star** | A single star to build your own system around. Bodies merge when they collide. |
 
 ## Mouse and keyboard
@@ -43,6 +51,8 @@ python -m unittest discover -s tests
 
 Time is paused while you drag, so the preview and the result match exactly.
 
+Click a body to see its name and current speed in the top-left corner. Scenarios in AU and days show the speed in km/s.
+
 The side panel has three tabs:
 - **Bodies:** settings for new bodies, the body list, and an editor for the selected body (name, mass, radius, position, velocity, colour, fixed in place). The editor also has *Circular orbit*, *Follow* and *Delete* buttons.
 - **View:** toggles for trails, velocity vectors, names, the grid and the center-of-mass marker; trail length; velocity arrow scale; camera follow mode.
@@ -53,6 +63,7 @@ The side panel has three tabs:
 ## Physics
 
 * Direct-summation Newtonian gravity, with pairwise forces vectorised in numpy. Optional Plummer softening ε.
+* **Test particles:** bodies with zero mass feel gravity but exert none, so they cost almost nothing. The probes, asteroid swarms and galaxy stars in the scenarios are test particles; hundreds of them run in real time.
 * **Adaptive global time step:** each step is η × the shortest time scale among all interacting pairs (the free-fall time √(r³/G(m₁+m₂)) and the crossing time r/|Δv|). Close encounters are resolved in fine detail, and quiet stretches go fast.
 * **Integrators:**
   * Yoshida 4th order symplectic (the default)
@@ -69,5 +80,6 @@ main.py               entry point
 gravsim/physics.py    N-body system, integrators, collisions, energy
 gravsim/scenarios.py  built-in scenarios, Kepler-orbit helpers, JSON format
 gravsim/app.py        Tkinter GUI
-tests/test_physics.py physics checks
+tests/test_physics.py   physics checks
+tests/test_scenarios.py checks that each scenario does what its description says
 ```

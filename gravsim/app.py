@@ -34,9 +34,13 @@ LABEL = "#a9b3c4"
 HUD = "#8d99ae"
 WARN = "#ffb454"
 
+KM_S_PER_AU_DAY = 149_597_870.7 / 86_400
+
 PALETTE = ["#ff6b6b", "#4ecdc4", "#ffe66d", "#a29bfe", "#55efc4", "#fd79a8",
            "#74b9ff", "#fab1a0", "#81ecec", "#ffd28a", "#b8e994", "#e17055"]
 TRAIL_SHADES = (0.10, 0.22, 0.40, 0.65)   # oldest -> newest
+GLOW_MIN_SIZE = 2.0     # bodies drawn smaller than this (px) get no glow
+GLOW_MAX_PX = 12.0      # the glow around a body is at most this much wider (x 1.2)
 
 HINT = ("Left-drag on empty space: new body (drag sets velocity, hold Ctrl for a circular orbit)"
         "   |   Left-drag a body: move it   |   Right-drag a body: set its velocity\n"
@@ -633,6 +637,7 @@ class GravityApp:
         self.var_speed.set(0.0)
         self.var_arrow.set(0.0)
         self.var_trail_len.set(sc.trail_length)
+        self.var_trails.set(sc.show_trails)
         self.var_vectors.set(sc.show_vectors)
         self.var_com.set(sc.show_com)
         self.var_follow.set(sc.follow)
@@ -660,6 +665,10 @@ class GravityApp:
         self._on_eta()
         self._sync()
         self._load_editor(force=True)
+        if sc.select:
+            match = [b.id for b in sysm.meta if b.name == sc.select]
+            if match:
+                self.select(match[0])
 
     def _current_as_scenario(self) -> Scenario:
         s = self.system
@@ -669,8 +678,9 @@ class GravityApp:
             eta=s.eta, dt_max=s.dt_max, merge=s.merge_collisions, speed=self._speed(),
             view_center=(self.cx, self.cy), view_extent=self.H / (2 * self.scale),
             arrow_time=self._arrow_time(), trail_length=int(self.var_trail_len.get()),
-            show_vectors=self.var_vectors.get(), show_com=self.var_com.get(),
-            follow=self.var_follow.get())
+            show_trails=self.var_trails.get(), show_vectors=self.var_vectors.get(),
+            show_com=self.var_com.get(), follow=self.var_follow.get(),
+            select=self._names.get(self.selected_id, ""))
 
     def save_state(self) -> None:
         path = filedialog.asksaveasfilename(
@@ -1404,6 +1414,12 @@ class GravityApp:
             return f"{t / 365.25:,.2f} years"
         return f"{t:,.2f}"
 
+    def _fmt_speed(self, v: float) -> str:
+        sc = self.scenario
+        if sc.length_unit == "AU" and sc.time_unit == "day":
+            return f"{v * KM_S_PER_AU_DAY:.3g} km/s"
+        return f"{fmt(v)} {sc.velocity_unit}".rstrip()
+
     def _fmt_rate(self, r: float) -> str:
         if self.scenario.time_display == "days":
             if r >= 365.25 * 0.5:
@@ -1609,15 +1625,19 @@ class GravityApp:
             x, y = float(scr[i, 0]), float(scr[i, 1])
             r = max(b.radius * s, b.size * ui)
             on = -r - 40 < x < W + r + 40 and -r - 40 < y < H + r + 40
-            # body
+            # body; very small ones are plain dots (keeps star fields fast), and
+            # the halo of a big disc stays a narrow rim
+            glow = on and b.size >= GLOW_MIN_SIZE
+            halo = min(r, GLOW_MAX_PX * ui)
             for key, k in (("glow2", 2.2), ("glow1", 1.5), ("body", 1.0)):
                 item = it[key]
-                if on:
-                    g = r * k + (2 * ui if k > 1 else 0)
+                vis = glow if k > 1 else on
+                if vis:
+                    g = r + halo * (k - 1) + (2 * ui if k > 1 else 0)
                     c.coords(item, x - g, y - g, x + g, y + g)
-                self._show(item, on)
+                self._show(item, vis)
             # label
-            lab = on and show_lab and i not in crowded
+            lab = on and show_lab and b.show_label and i not in crowded
             if lab:
                 c.coords(it["label"], x + r * 0.75 + 3 * ui, y - r * 0.75)
             self._show(it["label"], lab)
@@ -1653,20 +1673,21 @@ class GravityApp:
 
     def _crowded_labels(self, scr: np.ndarray) -> set[int]:
         """Indices of bodies whose name would sit on top of a heavier body's name."""
-        n = len(scr)
-        if n > 300:
+        idx = np.flatnonzero([b.show_label for b in self.system.meta])
+        if len(idx) > 300:
             return set()
-        order = np.argsort(-self.system.mass, kind="stable")
-        d2 = ((scr[:, None, :] - scr[None, :, :]) ** 2).sum(-1)
+        pts = scr[idx]
+        order = np.argsort(-self.system.mass[idx], kind="stable")
+        d2 = ((pts[:, None, :] - pts[None, :, :]) ** 2).sum(-1)
         near = d2 < (14 * self.ui) ** 2
         hidden: set[int] = set()
         shown: list[int] = []
-        for i in order:
-            i = int(i)
-            if shown and near[i, shown].any():
-                hidden.add(i)
+        for k in order:
+            k = int(k)
+            if shown and near[k, shown].any():
+                hidden.add(int(idx[k]))
             else:
-                shown.append(i)
+                shown.append(k)
         return hidden
 
     def _render_overlays(self) -> None:
@@ -1719,7 +1740,7 @@ class GravityApp:
             ghost = True
             arrow = self._place_arrow(x0, y0, vx, vy)
             speed = math.hypot(vx, vy)
-            msg = f"v = {fmt(speed)} {self.scenario.velocity_unit}".rstrip()
+            msg = f"v = {self._fmt_speed(speed)}"
             if j is not None:
                 msg = f"circular orbit around {sysm.meta[j].name}\n{msg}"
             elif speed == 0:
@@ -1731,9 +1752,8 @@ class GravityApp:
                 x0, y0 = self._to_screen(*sysm.pos[k])
                 vx, vy = map(float, sysm.vel[k])
                 arrow = self._place_arrow(x0, y0, vx, vy)
-                text = self._place_text(
-                    f"v = {fmt(math.hypot(vx, vy))} {self.scenario.velocity_unit}".rstrip(),
-                    d["mx"], d["my"])
+                text = self._place_text(f"v = {self._fmt_speed(math.hypot(vx, vy))}",
+                                        d["mx"], d["my"])
         self._show(self.o_ghost, ghost)
         self._show(self.o_arrow, arrow)
         self._show(self.o_text, text)
@@ -1757,6 +1777,10 @@ class GravityApp:
                  f"time    {self._fmt_time(sysm.time)}",
                  f"bodies  {sysm.n}",
                  f"energy drift  {self.drift:+.1e}"]
+        i = sysm.index_of(self.selected_id) if self.selected_id is not None else None
+        if i is not None:
+            speed = math.hypot(float(sysm.vel[i, 0]), float(sysm.vel[i, 1]))
+            lines += ["", f"selected {sysm.meta[i].name}", f"speed    {self._fmt_speed(speed)}"]
         target = self._speed()
         if self.running and self.sim_rate and self.sim_rate < 0.8 * target:
             lines.append(f"slowed down to {self._fmt_rate(self.sim_rate)} (CPU limit)")
